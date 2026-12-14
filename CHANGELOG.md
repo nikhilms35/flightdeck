@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+- New FlightDeck Mobile app (Flutter, Android and iOS) in `mobile/`. It has every desktop page except the 3D view
+  and the Claude chat: Fly, Plan, Params, Messages, Setup, Tune, Ports, Graphs and Logs. It also adds offline map
+  tiles, Fly here and Set home from a map long-press, return-to-phone, `.param` save and load, and on-phone log
+  download with the same analysis as the desktop. It connects over Wi-Fi UDP (ELRS Backpack) or USB OTG (Android).
+  It copes with lossy links: commands, home and stream requests are retried, and the parameter download keeps
+  going while it is still making progress. It has been tested against SITL but not yet on a real vehicle.
+- Logs: new Analysis view. Opening a log runs an automatic health check (arming refusals, errors and failsafes,
+  vibration and clipping, battery sag and failsafe settings, 5 V supply, motor saturation and balance, attitude
+  tracking, EKF innovations, compass interference, GPS, RC link quality, CPU load, gyro notch). Each result has a
+  Plot button that opens the matching chart at the right moment, and Copy report puts it on the clipboard as Markdown.
+- Logs: new Timeline view. Altitude, battery, current, roll, pitch, motors, pilot sticks and vibration are stacked on
+  one time axis under a flight-mode band, with arm/disarm, failsafes and crashes drawn through every chart. Buttons
+  jump to the whole log, the armed part, or the last 10 seconds before disarm.
+- Logs: corrupted parts of a log (common on SPI flash) no longer stretch the time axis or flood the terminal.
+- Logs: parameters and the firmware version are read from the log.
+
 ## 0.4.0 – 2026-11-26
 - Works with ArduPlane, ArduRover, ArduSub and PX4 as well as ArduCopter. The firmware is detected from the vehicle,
   and can be overridden from the new firmware pill in the top bar.
