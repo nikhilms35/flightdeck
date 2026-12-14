@@ -11,12 +11,20 @@ A lightweight desktop ground control station for ArduPilot (Copter, Plane, Rover
 - **Tune**: tuning helpers
 - **Params**: full parameter list with ArduPilot descriptions
 - **Graphs**: real-time telemetry plots
-- **Logs**: list and download dataflash logs from the vehicle
+- **Logs**: list and download dataflash logs from the vehicle, plot any field, and get an automatic health check
+  (vibration, battery, motors, attitude, EKF, compass, GPS, RC link, errors and failsafes). The check also runs
+  from a terminal: `python -m flightdeck.analyzer log.bin`
 - **Ports**: serial port and receiver setup
 - **Messages**: status text and MAVLink messages
 - **Claude**: ask Claude about your drone, parameters and logs from inside the app (optional, see below)
 
 Connects over USB serial using MAVLink 2.
+
+### On your phone
+
+**FlightDeck Mobile** (in [`mobile/`](mobile/README.md)) brings the desktop pages to Android and iOS (all but the 3D
+view and Claude chat). It adds offline maps, Fly here from the map, return-to-phone, and on-phone log download and
+analysis. It connects over Wi-Fi (for example the ELRS Backpack, UDP 14550) or, on Android, with a USB OTG cable.
 
 ## Supported flight controllers
 
