@@ -20,15 +20,23 @@ class TileSource {
   const TileSource(this.key, this.name, this.url, this.attribution, this.maxZoom, {this.bulkOk = false});
 }
 
+// Esri and OpenStreetMap tiles are only cached as you view them: OSM's tile policy forbids bulk "download this
+// area" features, and Esri's terms don't clearly allow it outside ArcGIS. Area downloads use Sentinel-2 cloudless
+// 2016 (CC BY 4.0), which is shown underneath the Esri layer wherever Esri tiles aren't saved.
 const tileSources = [
   TileSource('sat', 'Satellite', 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      'Esri, Maxar, Earthstar Geographics', 19,
-      bulkOk: true),
-  // OpenStreetMap's tile policy forbids bulk downloads, so streets are cached only as you view them.
+      'Imagery © Esri, Maxar, Earthstar Geographics', 19),
   TileSource('osm', 'Streets', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', '© OpenStreetMap contributors', 19),
 ];
+const offlineSource = TileSource(
+    's2',
+    'Satellite (Sentinel-2, 10 m)',
+    'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
+    'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (CC BY 4.0), contains modified Copernicus Sentinel data',
+    14,
+    bulkOk: true);
 
-const userAgent = 'FlightDeckMobile/0.3 (ground control station)';
+const userAgent = 'FlightDeckMobile/0.3 (+https://github.com/nikhilms35/flightdeck)';
 
 Directory? _cacheDir;
 Future<Directory> cacheDir() async {
@@ -71,18 +79,20 @@ Future<Uint8List?> fetchTile(TileSource s, int z, int x, int y, {bool network = 
 
 class CachedTileProvider extends TileProvider {
   final TileSource source;
-  CachedTileProvider(this.source);
+  final bool network;
+  CachedTileProvider(this.source, {this.network = true});
 
   @override
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
-      _TileImage(source, coordinates.z, coordinates.x, coordinates.y);
+      _TileImage(source, coordinates.z, coordinates.x, coordinates.y, network);
 }
 
 @immutable
 class _TileImage extends ImageProvider<_TileImage> {
   final TileSource s;
   final int z, x, y;
-  const _TileImage(this.s, this.z, this.x, this.y);
+  final bool network;
+  const _TileImage(this.s, this.z, this.x, this.y, this.network);
 
   @override
   Future<_TileImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
@@ -92,7 +102,7 @@ class _TileImage extends ImageProvider<_TileImage> {
       OneFrameImageStreamCompleter(_load(decode));
 
   Future<ImageInfo> _load(ImageDecoderCallback decode) async {
-    final b = await fetchTile(s, z, x, y);
+    final b = await fetchTile(s, z, x, y, network: network);
     if (b == null) throw StateError('tile $z/$x/$y unavailable');
     final codec = await decode(await ui.ImmutableBuffer.fromUint8List(b));
     final frame = await codec.getNextFrame();
@@ -100,17 +110,24 @@ class _TileImage extends ImageProvider<_TileImage> {
   }
 
   @override
-  bool operator ==(Object other) => other is _TileImage && other.s.key == s.key && other.z == z && other.x == x && other.y == y;
+  bool operator ==(Object other) => other is _TileImage && other.s.key == s.key && other.z == z && other.x == x && other.y == y && other.network == network;
 
   @override
-  int get hashCode => Object.hash(s.key, z, x, y);
+  int get hashCode => Object.hash(s.key, z, x, y, network);
 }
 
-TileLayer tileLayer(TileSource s) => TileLayer(
+/// The map layers for [s]. Satellite gets the downloaded Sentinel-2 tiles underneath (from the phone only),
+/// so a field saved for offline use still shows where no Esri tiles were viewed.
+List<TileLayer> tileLayers(TileSource s) => [
+      if (s.key == 'sat') tileLayer(offlineSource, network: false),
+      tileLayer(s),
+    ];
+
+TileLayer tileLayer(TileSource s, {bool network = true}) => TileLayer(
       urlTemplate: s.url,
       userAgentPackageName: 'io.github.nikhilms35.flightdeck_mobile',
       maxNativeZoom: s.maxZoom,
-      tileProvider: CachedTileProvider(s),
+      tileProvider: CachedTileProvider(s, network: network),
       // No red error tiles when offline: just leave the gap.
       errorTileCallback: (_, _, _) {},
     );

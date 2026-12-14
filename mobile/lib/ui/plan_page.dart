@@ -123,7 +123,7 @@ class _PlanPageState extends State<PlanPage> {
         },
       ),
       children: [
-        tileLayer(s),
+        ...tileLayers(s),
         PolylineLayer(polylines: [
           if (pts.length > 1) Polyline(points: pts, color: C.accentHi, strokeWidth: 3),
         ]),
@@ -497,9 +497,9 @@ class _PlanPageState extends State<PlanPage> {
 
   Future<void> _download(BuildContext context) async {
     if (!_mapReady) return;
-    final s = tileSources.firstWhere((t) => t.bulkOk);
+    const s = offlineSource;
     final b = _map.camera.visibleBounds;
-    final z0 = _map.camera.zoom.floor().clamp(1, s.maxZoom);
+    final z0 = (_map.camera.zoom.floor() - 4).clamp(1, s.maxZoom); // a little surrounding context too
     var tiles = tilesFor(b, z0, s.maxZoom);
     var maxZ = s.maxZoom;
     while (tiles.length > maxDownloadTiles && maxZ > z0) {
@@ -512,7 +512,8 @@ class _PlanPageState extends State<PlanPage> {
     }
     final ok = await confirm(context,
         title: 'Download this area?',
-        body: '${tiles.length} satellite tiles, zoom $z0–$maxZ (about ${(tiles.length * 0.02).toStringAsFixed(0)} MB). '
+        body: '${tiles.length} Sentinel-2 satellite tiles (10 m detail), zoom $z0–$maxZ (about ${(tiles.length * 0.02).toStringAsFixed(0)} MB). '
+            'Esri and street maps can\'t be bulk-downloaded under their terms; pan and zoom around the field while online to save them too. '
             '${maxZ < s.maxZoom ? 'Zoom in further to also get the most detailed level.' : ''}',
         action: 'Download');
     if (!ok) return;
