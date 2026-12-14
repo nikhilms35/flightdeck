@@ -114,6 +114,11 @@ Esri satellite imagery, Sentinel-2, and OpenStreetMap work without setup. For sh
 imagery, add a free [MapTiler](https://www.maptiler.com/) API key from the map status pill
 in the app. The key is stored in your local settings, never in the repository.
 
+**Offline maps.** Every tile you view is saved. "Download this area" saves Sentinel-2 imagery (CC BY 4.0, 10 m per
+pixel) and terrain, which fill in under the Esri layer when you're offline. Esri and OpenStreetMap tiles are never
+bulk-downloaded, because their terms don't allow it. To have them offline too, pan and zoom around your field
+while you're online. Each map shows its credit line.
+
 ## Claude assistant (optional)
 
 The **Claude** tab lets you ask questions like *"Why won't it arm?"* or *"Are my failsafes sensible
@@ -155,4 +160,13 @@ and test with propellers removed.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Bundled third-party assets keep their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT. See [LICENSE](LICENSE). Bundled third-party assets and map data keep their own licenses, listed in
+[THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Credits
+
+FlightDeck builds on [ArduPilot](https://ardupilot.org), [PX4](https://px4.io), [MAVLink](https://mavlink.io) and
+pymavlink. Mission and parameter files are compatible with Mission Planner and QGroundControl. FlightDeck is an
+independent project and is not affiliated with or endorsed by any of them. Map data: © Esri, Maxar, Earthstar
+Geographics; © OpenStreetMap contributors; Sentinel-2 cloudless 2016 by EOX (CC BY 4.0); © MapTiler; AWS Terrain
+Tiles (USGS, NOAA, Copernicus and others).

@@ -30,13 +30,13 @@ const say = (o) => { if (bridge) bridge.say(JSON.stringify(o)); };
 // ---------- imagery (Esri via local cache; Cesium falls back to parent tiles on 404) ----------
 const IMG = {
   esri: new Cesium.UrlTemplateImageryProvider({url: T + '/t/esri/{z}/{x}/{y}', maximumLevel: 19,
-                                               credit: new Cesium.Credit('Imagery © Esri')}),
+                                               credit: new Cesium.Credit('Imagery © Esri, Maxar, Earthstar Geographics')}),
   osm: new Cesium.UrlTemplateImageryProvider({url: T + '/t/osm/{z}/{x}/{y}', maximumLevel: 19,
                                               credit: new Cesium.Credit('© OpenStreetMap contributors')}),
   maptiler: new Cesium.UrlTemplateImageryProvider({url: T + '/t/maptiler/{z}/{x}/{y}', maximumLevel: 20,
                                               credit: new Cesium.Credit('© MapTiler © OpenStreetMap contributors')}),
   s2: new Cesium.UrlTemplateImageryProvider({url: T + '/t/s2/{z}/{x}/{y}', maximumLevel: 14,
-                                              credit: new Cesium.Credit('Sentinel-2 cloudless 2016 by EOX (CC BY 4.0)')}),
+                                              credit: new Cesium.Credit('Sentinel-2 cloudless 2016 by EOX IT Services GmbH (CC BY 4.0), contains modified Copernicus Sentinel data')}),
 };
 const imagery = IMG.esri;
 function setImagery(name) {
@@ -96,6 +96,11 @@ const viewer = new Cesium.Viewer('v', {
   infoBox: false, selectionIndicator: false, scene3DOnly: true,
 });
 const scene = viewer.scene;
+// Elevation: AWS Terrain Tiles (Mapzen/Tilezen), which require crediting their sources
+viewer.creditDisplay.addStaticCredit(new Cesium.Credit(
+  'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">AWS Terrain Tiles</a> ' +
+  '(SRTM, GMTED2010 and 3DEP courtesy of the U.S. Geological Survey; ETOPO1 by NOAA; ' +
+  'EU-DEM produced using Copernicus data; and others)', false));
 scene.globe.depthTestAgainstTerrain = true;
 scene.globe.maximumScreenSpaceError = 1.5;
 scene.fog.enabled = true;

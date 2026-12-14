@@ -12,8 +12,10 @@ firmware are hidden.
   and RC link quality. You can change flight mode, arm and disarm, and use one-tap Return and Land. Pre-arm
   problems are shown when the vehicle won't arm. Long-press the map for **Fly here**, **Set home here** or **Add
   waypoint**. **To me** sets home to the phone's GPS position and returns there.
-- **Offline maps**: download the area on screen while you have internet. The map then works on the Backpack's
-  Wi-Fi, which has no internet.
+- **Offline maps**: download the area on screen while you have internet, so the map works on the Backpack's
+  Wi-Fi, which has no internet. The download saves Sentinel-2 imagery (CC BY 4.0, 10 m per pixel), shown under
+  the Esri layer. Esri and street tiles are saved only as you view them, because their terms don't allow bulk
+  downloads. Pan and zoom around the field while online to have them sharp offline too.
 - **Plan**: tap the map to add waypoints and edit each one. You can read and write the mission to the vehicle, and
   save or open mission files.
 - **Params**: the full parameter list with search, descriptions and editing. **Save file** and **Load file**
@@ -115,6 +117,11 @@ dart run tool/sitl_check.dart
 ```
 
 To watch SITL in the app on a phone, send SITL to the phone instead: `--serial0 udpclient:<phone IP>:14550`.
+
+## Licence and credits
+
+MIT, like the desktop app. The app's **More → About & licences** screen lists every bundled package and data
+source with its licence. See also [THIRD_PARTY.md](../THIRD_PARTY.md).
 
 ## Safety
 

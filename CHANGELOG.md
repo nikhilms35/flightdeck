@@ -16,6 +16,12 @@
   jump to the whole log, the armed part, or the last 10 seconds before disarm.
 - Logs: corrupted parts of a log (common on SPI flash) no longer stretch the time axis or flood the terminal.
 - Logs: parameters and the firmware version are read from the log.
+- Maps follow each provider's terms. "Download this area" now saves Sentinel-2 cloudless 2016 imagery (CC BY 4.0),
+  shown under the Esri layer when offline. Esri and OpenStreetMap tiles are only cached as you view them. The
+  desktop "Dark" map is removed because CARTO now requires an API key. Map credits are fuller, the 3D view
+  credits its terrain sources, and the User-Agent links to the project.
+- Credits and licences: THIRD_PARTY.md covers the mobile app and map data, the README has a Credits section, and
+  the mobile app has an About & licences screen.
 
 ## 0.4.0 – 2026-11-26
 - Works with ArduPlane, ArduRover, ArduSub and PX4 as well as ArduCopter. The firmware is detected from the vehicle,

@@ -37,7 +37,7 @@ const map = L.map('map', {zoomControl: true, attributionControl: true}).setView(
 // All tiles come through FlightDeck's local caching server (online: live + saved; offline: saved only).
 // A missing tile is a 404, and we then show the nearest lower zoom level, scaled up.
 const T = new URLSearchParams(location.search).get('t') || '';
-const URLS = {esri: T + '/t/esri/{z}/{x}/{y}', osm: T + '/t/osm/{z}/{x}/{y}', carto: T + '/t/carto/{z}/{x}/{y}'};
+const URLS = {esri: T + '/t/esri/{z}/{x}/{y}', osm: T + '/t/osm/{z}/{x}/{y}'};
 function withFallback(layer, url, maxSteps) {
   layer.on('tileerror', e => {
     const img = e.tile, c = e.coords;
@@ -58,13 +58,15 @@ function withFallback(layer, url, maxSteps) {
 URLS.maptiler = T + '/t/maptiler/{z}/{x}/{y}';
 URLS.s2 = T + '/t/s2/{z}/{x}/{y}';
 const layers = {
-  'Satellite (Esri)': withFallback(L.tileLayer(URLS.esri, {maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery © Esri'}), URLS.esri, 8),
+  // Sentinel-2 underneath: it is the only imagery that may be bulk-downloaded, so offline it fills Esri's gaps
+  'Satellite (Esri)': L.layerGroup([
+      L.tileLayer(URLS.s2, {maxZoom: 21, maxNativeZoom: 14, attribution: 'Offline fill: Sentinel-2 cloudless 2016 by EOX (CC BY 4.0)'}),
+      withFallback(L.tileLayer(URLS.esri, {maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics'}), URLS.esri, 8)]),
   'Satellite HD (MapTiler)': withFallback(L.tileLayer(URLS.maptiler, {maxZoom: 21, maxNativeZoom: 20,
       attribution: '© MapTiler © OpenStreetMap contributors'}), URLS.maptiler, 8),
   'Satellite (Sentinel-2, 10 m)': L.tileLayer(URLS.s2, {maxZoom: 21, maxNativeZoom: 14,
-      attribution: 'Sentinel-2 cloudless 2016 by EOX (CC BY 4.0), contains Copernicus data'}),
-  'Streets': withFallback(L.tileLayer(URLS.osm, {maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap contributors'}), URLS.osm, 8),
-  'Dark': withFallback(L.tileLayer(URLS.carto, {maxZoom: 21, maxNativeZoom: 20, attribution: '© OpenStreetMap © CARTO'}), URLS.carto, 8),
+      attribution: '<a href="https://s2maps.eu">Sentinel-2 cloudless 2016</a> by EOX IT Services GmbH (CC BY 4.0), contains modified Copernicus Sentinel data'}),
+  'Streets': withFallback(L.tileLayer(URLS.osm, {maxZoom: 21, maxNativeZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}), URLS.osm, 8),
 };
 // provider id (used by FlightDeck) -> layer name
 const BY_ID = {esri: 'Satellite (Esri)', maptiler: 'Satellite HD (MapTiler)', s2: 'Satellite (Sentinel-2, 10 m)', osm: 'Streets'};

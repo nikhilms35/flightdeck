@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'core/vehicle.dart';
 import 'ui/connect_sheet.dart';
+import 'ui/credits.dart';
 import 'ui/fly_page.dart';
 import 'ui/graphs_page.dart';
 import 'ui/more_page.dart';
@@ -19,6 +20,7 @@ final vehicle = Vehicle();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerCredits();
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
   runApp(const FlightDeckApp());
   autoConnect(vehicle);

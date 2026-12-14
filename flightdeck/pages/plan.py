@@ -107,7 +107,9 @@ class PlanPage(QWidget):
 
         oc = Card("Offline maps")
         oc.add(label("Every map tile you look at is saved automatically. To prepare a flying field with no "
-                     "internet, zoom the map to it and download the area (satellite + terrain).", "Muted", True))
+                     "internet, zoom the map to it and download the area. That saves Sentinel-2 satellite imagery (10 m) "
+                     "and terrain; Esri and street maps can't be bulk-downloaded under their terms, so pan and zoom "
+                     "around the field while online to save those too.", "Muted", True))
         self.dl_bar = QProgressBar()
         self.dl_bar.hide()
         oc.add(self.dl_bar)
@@ -173,8 +175,8 @@ class PlanPage(QWidget):
 
         def work():
             res = []
-            # bulk-download the best satellite source that allows it (Esri, else Sentinel-2)
-            sat = "esri" if TILES.reachable("esri") else "s2"
+            # Only Sentinel-2 (CC BY 4.0) may be bulk-downloaded; Esri and OSM are cached as you view them
+            sat = "s2"
             from ..tileserver import PROVIDERS
             smax = min(zmax, PROVIDERS[sat][2])
             for prov, z0, z1, phase in ((sat, min(zmin, smax), smax, "Satellite"), ("terrain", 8, 14, "Terrain")):
