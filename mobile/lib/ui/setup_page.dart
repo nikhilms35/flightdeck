@@ -306,7 +306,7 @@ class _CompassState extends State<_Compass> {
       final dev = (P['COMPASS_DEV_ID$sfx'] ?? 0).round();
       if (dev == 0) continue;
       final use = (P['COMPASS_USE$sfx'] ?? 1).round();
-      final ext = (i == 0 && (P['COMPASS_EXTERNAL'] ?? 0).round() != 0) || ((dev >> 3) & 0x1F) != 0;
+      final ext = (P['COMPASS_EXTERN${sfx.isEmpty ? 'AL' : sfx}'] ?? 0).round() != 0;
       comps.add('Compass ${i + 1}: id $dev${ext ? ' · external' : ''} · ${use != 0 ? 'in use' : 'not used'}');
     }
     const names = {4: 'success', 5: 'failed', 6: 'bad orientation', 7: 'bad radius'};
@@ -831,7 +831,7 @@ class _Failsafe extends StatelessWidget {
         v: v,
         builder: (context) {
           final st = v.state;
-          final cells = st.battV > 5 ? (st.battV / 4.2).round() : 0;
+          final cells = st.cells;
           return Section(
             title: 'Battery & failsafe',
             intro: 'What the ${v.firmware.vehicle} does when the battery runs low or the radio link drops.',

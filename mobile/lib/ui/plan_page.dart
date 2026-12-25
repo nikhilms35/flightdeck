@@ -279,7 +279,7 @@ class _PlanPageState extends State<PlanPage> {
         title: Text(kMissionCmds[it.cmd] ?? 'Command ${it.cmd}'),
         subtitle: Text(
           [
-            if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m',
+            if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m${it.altRef == 'above home' ? '' : ' ${it.altRef}'}',
             if (it.cmd == 19) '${it.p1.toStringAsFixed(0)} s',
             if (cmdHasPosition(it.cmd)) '${it.lat.toStringAsFixed(6)}, ${it.lon.toStringAsFixed(6)}',
           ].join(' · '),
@@ -307,9 +307,9 @@ class _PlanPageState extends State<PlanPage> {
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Item ${i + 1}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Pick<int>(label: 'Command', value: cmd, items: kMissionCmds, onChanged: (x) => setS(() => cmd = x)),
+            Pick<int>(label: 'Command', value: cmd, items: {...kMissionCmds, if (!kMissionCmds.containsKey(it.cmd)) it.cmd: 'Command ${it.cmd}'}, onChanged: (x) => setS(() => cmd = x)),
             if (cmd != 20 && cmd != 21)
-              TextField(controller: alt, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Altitude above home', suffixText: 'm')),
+              TextField(controller: alt, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Altitude ${it.altRef}', suffixText: 'm')),
             if (cmd == 19) ...[
               const SizedBox(height: 8),
               TextField(controller: p1, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Loiter time', suffixText: 's')),
@@ -346,9 +346,13 @@ class _PlanPageState extends State<PlanPage> {
     switch (action) {
       case 'save':
       case 'move':
+        if (cmd != it.cmd) {
+          it.p1 = it.p2 = it.p3 = it.p4 = 0; // they mean something else for the new command
+          if (it.altRef == 'above home') it.frame = kFrameGlobalRelAltInt;
+        }
         it.cmd = cmd;
         it.alt = double.tryParse(alt.text) ?? it.alt;
-        it.p1 = double.tryParse(p1.text) ?? it.p1;
+        if (cmd == 19) it.p1 = double.tryParse(p1.text) ?? it.p1;
         it.lat = double.tryParse(lat.text) ?? it.lat;
         it.lon = double.tryParse(lon.text) ?? it.lon;
         if (cmdHasPosition(cmd) && it.lat == 0 && it.lon == 0) {

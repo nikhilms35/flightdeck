@@ -36,7 +36,8 @@ class MissionStore extends ChangeNotifier {
     final hl = st.homeLat ?? st.lat ?? 0, hn = st.homeLon ?? st.lon ?? 0;
     final body = [for (final i in items) i.copy()];
     if (autoTakeoff && (body.isEmpty || body.first.cmd != 22)) {
-      body.insert(0, MissionItem(22, 0, 0, body.isNotEmpty ? body.first.alt : defaultAlt));
+      final first = body.where((i) => i.lat != 0 || i.lon != 0).firstOrNull;
+      body.insert(0, MissionItem(22, 0, 0, first?.alt ?? defaultAlt, frame: first?.frame ?? kFrameGlobalRelAltInt));
     }
     if (autoRtl && (body.isEmpty || ![20, 21].contains(body.last.cmd))) {
       body.add(MissionItem(20, 0, 0, 0));
@@ -49,7 +50,7 @@ class MissionStore extends ChangeNotifier {
     final all = forVehicle(st);
     for (var seq = 0; seq < all.length; seq++) {
       final it = all[seq];
-      out.write('$seq\t${seq == 0 ? 1 : 0}\t${seq == 0 ? 0 : 3}\t${it.cmd}\t${it.p1}\t${it.p2}\t${it.p3}\t${it.p4}\t'
+      out.write('$seq\t${seq == 0 ? 1 : 0}\t${seq == 0 ? 0 : const {5: 0, 6: 3, 11: 10}[it.frame] ?? it.frame}\t${it.cmd}\t${it.p1}\t${it.p2}\t${it.p3}\t${it.p4}\t'
           '${it.lat.toStringAsFixed(8)}\t${it.lon.toStringAsFixed(8)}\t${it.alt.toStringAsFixed(6)}\t1\n');
     }
     return out.toString();
@@ -64,7 +65,7 @@ class MissionStore extends ChangeNotifier {
       final p = ln.split('\t');
       if (p.length < 12 || int.tryParse(p[0]) == 0) continue;
       list.add(MissionItem(int.parse(p[3]), double.parse(p[8]), double.parse(p[9]), double.parse(p[10]),
-          p1: double.parse(p[4]), p2: double.parse(p[5]), p3: double.parse(p[6]), p4: double.parse(p[7])));
+          p1: double.parse(p[4]), p2: double.parse(p[5]), p3: double.parse(p[6]), p4: double.parse(p[7]), frame: int.parse(p[2])));
     }
     setAll(list);
   }

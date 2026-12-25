@@ -60,8 +60,42 @@ class MissionItem {
   int cmd;
   double lat, lon, alt;
   double p1, p2, p3, p4;
-  MissionItem(this.cmd, this.lat, this.lon, this.alt, {this.p1 = 0, this.p2 = 0, this.p3 = 0, this.p4 = 0});
-  MissionItem copy() => MissionItem(cmd, lat, lon, alt, p1: p1, p2: p2, p3: p3, p4: p4);
+  int frame; // MAV_FRAME: what the altitude is measured from
+  MissionItem(this.cmd, this.lat, this.lon, this.alt,
+      {this.p1 = 0, this.p2 = 0, this.p3 = 0, this.p4 = 0, this.frame = kFrameGlobalRelAltInt});
+
+  /// Where the altitude is measured from, for the user. ArduPilot reports items that have no position (speed
+  /// changes, return home…) as above sea level with altitude 0, which means nothing.
+  String get altRef => switch (alt == 0 && lat == 0 && lon == 0 ? kFrameGlobalRelAltInt : frame) { 0 || 5 => 'above sea level', 10 || 11 => 'above terrain', _ => 'above home' };
+  MissionItem copy() => MissionItem(cmd, lat, lon, alt, p1: p1, p2: p2, p3: p3, p4: p4, frame: frame);
+}
+
+/// PX4 puts the raw bytes of integer parameters in the float field; these convert to and from the number.
+double paramDecode(double value, int type) {
+  final b = ByteData(4)..setFloat32(0, value, Endian.little);
+  return switch (type) {
+    1 => b.getUint8(0).toDouble(),
+    2 => b.getInt8(0).toDouble(),
+    3 => b.getUint16(0, Endian.little).toDouble(),
+    4 => b.getInt16(0, Endian.little).toDouble(),
+    5 => b.getUint32(0, Endian.little).toDouble(),
+    6 => b.getInt32(0, Endian.little).toDouble(),
+    _ => value,
+  };
+}
+
+double paramEncode(double value, int type) {
+  if (type < 1 || type > 6) return value;
+  final b = ByteData(4), n = value.round();
+  switch (type) {
+    case 1 || 2:
+      b.setInt8(0, n);
+    case 3 || 4:
+      b.setInt16(0, n, Endian.little);
+    default:
+      b.setInt32(0, n, Endian.little);
+  }
+  return b.getFloat32(0, Endian.little);
 }
 
 class LogEntry {
@@ -128,6 +162,15 @@ class VehicleState {
   double hdop = 99.99;
   double battV = 0, battA = -1;
   int battPct = -1, battMah = -1;
+  int cells = 0; // battery cell count worked out from the voltage, 0 = no battery
+
+  /// Rounding down would make a low 4S pack look like a full 3S, so round up, and keep the highest count seen
+  /// since the battery was plugged in (a pack only sags from there).
+  void setVoltage(double volts) {
+    battV = volts;
+    cells = volts > 5 ? math.max(cells, (volts / 4.25).ceil()) : 0;
+  }
+
   int rcRssi = 255, rcCount = 0;
   List<int> rc = List.filled(16, 0);
   double vibeX = 0, vibeY = 0, vibeZ = 0;
@@ -154,7 +197,7 @@ class VehicleState {
 }
 
 class Vehicle {
-  final VehicleState state = VehicleState();
+  VehicleState state = VehicleState();
   final List<StatusLine> messages = [];
   final Map<String, double> params = {};
   final Map<String, int> paramTypes = {};
@@ -196,6 +239,13 @@ class Vehicle {
 
   Future<void> connect(Transport t) async {
     await disconnect();
+    // This may be a different vehicle: don't show the last one's position, home or parameters.
+    state = VehicleState();
+    detected = null;
+    params.clear();
+    paramTypes.clear();
+    _paramSeen.clear();
+    paramCount = 0;
     _t = t;
     status = 'Waiting for heartbeat on ${t.label}';
     _sub = t.data.listen(_onData, onError: (e) {
@@ -325,7 +375,8 @@ class Vehicle {
       case 'SYS_STATUS':
         st.sensorsPresent = m['onboard_control_sensors_present'] as int;
         st.sensorsHealth = m['onboard_control_sensors_health'] as int;
-        st.battV = (m['voltage_battery'] as int) / 1000.0;
+        final mv = m['voltage_battery'] as int;
+        st.setVoltage(mv == 65535 ? 0 : mv / 1000.0);
         final a = m['current_battery'] as int;
         st.battA = a >= 0 ? a / 100.0 : -1;
         st.battPct = m['battery_remaining'] as int;
@@ -352,7 +403,7 @@ class Vehicle {
         if (text.startsWith('PreArm:')) st.prearm[text.substring(7).trim()] = DateTime.now();
         _addStatus(m['severity'] as int, text);
       case 'PARAM_VALUE':
-        params[m['param_id'] as String] = (m['param_value'] as num).toDouble();
+        params[m['param_id'] as String] = _paramValue(m);
         paramTypes[m['param_id'] as String] = m['param_type'] as int;
         paramCount = m['param_count'] as int;
         final idx = m['param_index'] as int;
@@ -364,6 +415,13 @@ class Vehicle {
         return;
     }
     _changed();
+  }
+
+  bool get _bytewise => detected?.family == 'px4';
+
+  double _paramValue(MavMessage m) {
+    final x = (m['param_value'] as num).toDouble();
+    return _bytewise ? paramDecode(x, m['param_type'] as int) : x;
   }
 
   void _addStatus(int severity, String text) {
@@ -496,21 +554,21 @@ class Vehicle {
     final type = paramTypes[name] ?? kParamTypeReal32;
     bool matches(num got) {
       final g = got.toDouble();
-      return (g - value).abs() <= 1e-5 * math.max(1.0, value.abs());
+      return (g - value).abs() <= math.max(1e-9, value.abs() * 1e-6);
     }
 
     for (var i = 0; i < retries && isOpen; i++) {
       final got = Completer<bool>();
       final sub = rawMessages.listen((m) {
         if (m.name == 'PARAM_VALUE' && m['param_id'] == name && !got.isCompleted) {
-          if (matches(m['param_value'] as num)) got.complete(true);
+          if (matches(_paramValue(m))) got.complete(true);
         }
       });
       _send('PARAM_SET', {
         'target_system': targetSys,
         'target_component': targetComp,
         'param_id': name,
-        'param_value': value,
+        'param_value': _bytewise ? paramEncode(value, type) : value,
         'param_type': type,
       });
       var ok = await Future.any<bool>([got.future, Future.delayed(const Duration(milliseconds: 1500), () => false)]);
@@ -601,7 +659,7 @@ class Vehicle {
           'target_system': targetSys,
           'target_component': targetComp,
           'seq': seq,
-          'frame': seq == 0 ? kFrameGlobalInt : kFrameGlobalRelAltInt,
+          'frame': seq == 0 ? kFrameGlobalInt : it.frame,
           'command': it.cmd,
           'current': 0,
           'autocontinue': 1,
@@ -669,7 +727,8 @@ class Vehicle {
             p1: (got['param1'] as num).toDouble(),
             p2: (got['param2'] as num).toDouble(),
             p3: (got['param3'] as num).toDouble(),
-            p4: (got['param4'] as num).toDouble()));
+            p4: (got['param4'] as num).toDouble(),
+            frame: got['frame'] as int));
         progress?.call(seq + 1, count);
       }
       _send('MISSION_ACK', {'target_system': targetSys, 'target_component': targetComp, 'type': 0, 'mission_type': 0});

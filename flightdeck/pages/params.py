@@ -1,6 +1,8 @@
 import gzip
+import math
 import xml.etree.ElementTree as ET
 
+import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
                                QWidget)
 
 from .. import theme
+from ..link import param_close
 from ..theme import ASSETS, T
 from ..widgets import Card, button, label
 
@@ -64,9 +67,11 @@ def _parse(fh):
 
 
 def fmt(v):
-    if v == int(v) and abs(v) < 1e9:
+    if not math.isfinite(v):
+        return str(v)
+    if v == int(v):
         return str(int(v))
-    return f"{v:.6g}"
+    return str(np.float32(v))   # shortest text that reads back as exactly the same parameter value
 
 
 class ParamModel(QAbstractTableModel):
@@ -156,7 +161,9 @@ class ParamModel(QAbstractTableModel):
             v = float(value)
         except (TypeError, ValueError):
             return False
-        if abs(v - self.link.params.get(name, 0.0)) < 1e-6:
+        if not math.isfinite(v):
+            return False
+        if param_close(v, self.link.params.get(name, 0.0)):
             self.pending.pop(name, None)
         else:
             self.pending[name] = v
@@ -331,7 +338,7 @@ class ParamsPage(QWidget):
             self.status(msg)
             if msg.startswith("Wrote"):
                 self.model.pending = {k: v for k, v in self.model.pending.items()
-                                      if abs(self.link.params.get(k, 1e99) - v) > 1e-4}
+                                      if not param_close(self.link.params.get(k, 1e99), v)}
                 self.model.reset()
 
     def _update_pending(self, *_):
@@ -402,7 +409,7 @@ class ParamsPage(QWidget):
                 if self.link.params and name not in self.link.params:
                     unknown.append(name)
                     continue
-                if abs(self.link.params.get(name, 1e99) - v) > 1e-6:
+                if math.isfinite(v) and not param_close(self.link.params.get(name, 1e99), v):
                     self.model.pending[name] = v
                     n_new += 1
         self.model.reset()

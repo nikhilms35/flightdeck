@@ -282,7 +282,7 @@ class _FlyPageState extends State<FlyPage> {
     final live = st.connected;
     String f(double x, [int d = 1]) => live ? x.toStringAsFixed(d) : '—';
 
-    final cells = st.battV > 5 ? (st.battV / 4.2).round() : 0;
+    final cells = st.cells;
     final per = cells > 0 ? st.battV / cells : 0.0;
     final bcol = cells > 0 && per < 3.5 ? C.danger : (cells > 0 && per < 3.7 ? C.warn : null);
     final gcol = st.gpsFix >= 3 && st.sats >= 8 ? C.ok : (st.gpsFix >= 2 ? C.warn : C.danger);

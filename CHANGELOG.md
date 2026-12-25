@@ -20,6 +20,20 @@
   shown under the Esri layer when offline. Esri and OpenStreetMap tiles are only cached as you view them. The
   desktop "Dark" map is removed because CARTO now requires an API key. Map credits are fuller, the 3D view
   credits its terrain sources, and the User-Agent links to the project.
+- Fixed, desktop and mobile:
+  - A low battery could be shown as a full one with fewer cells (4S at 14.0 V as 3S), in green.
+  - Reading a mission and writing it back lost some settings (such as the speed of a speed change) and treated
+    altitudes above sea level as above home.
+  - PX4 integer parameters were shown and written wrongly.
+  - Connecting to another vehicle kept the last one's position, home and parameters.
+  - Compasses could be labelled external when they aren't.
+- Fixed, desktop:
+  - Telemetry stayed frozen after the vehicle rebooted over a radio.
+  - Setup could write its own defaults before parameters had loaded, or replace a value it didn't recognise. The
+    failsafe form now writes only what you changed, and a failed write no longer reboots the vehicle.
+  - A failed change to a small parameter could be reported as saved, and saved parameter files were rounded.
+  - The reason a serial port can't be opened stays on screen. Repeated compass results are listed once.
+- Added regression tests (`tests/` and `mobile/test/`).
 - Credits and licences: THIRD_PARTY.md covers the mobile app and map data, the README has a Credits section, and
   the mobile app has an About & licences screen.
 
