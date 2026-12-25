@@ -53,10 +53,19 @@ class MorePage extends StatelessWidget {
                   onTap: phoneLocation.pos == null ? phoneLocation.retry : null,
                 ),
               ),
-              const ListTile(
-                leading: Icon(Icons.info_outline, color: C.muted),
-                title: Text('FlightDeck Mobile 0.3.0'),
-                subtitle: Text('The 3D view and Claude chat are desktop-only.'),
+              ListTile(
+                leading: const Icon(Icons.info_outline, color: C.muted),
+                title: const Text('About & licences'),
+                subtitle: const Text('FlightDeck Mobile 0.3.0 · MIT licence · credits for map data and ArduPilot'),
+                onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: 'FlightDeck Mobile',
+                  applicationVersion: '0.3.0',
+                  applicationLegalese: '© 2026 Nikhil M S · MIT licence\n'
+                      'https://github.com/nikhilms35/flightdeck\n\n'
+                      'Hobby software with no warranty. Keep your radio in hand and test with propellers off.\n'
+                      'The 3D view and Claude chat are desktop-only.',
+                ),
               ),
             ]),
           );

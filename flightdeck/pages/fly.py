@@ -197,7 +197,7 @@ class FlyPage(QWidget):
         self.t_climb.set(f"{st.climb:+.1f}")
         d = st.dist_home()
         self.t_home.set(f"{d:.0f}" if d is not None else "—")
-        cells = round(st.batt_v / 4.2) if st.batt_v > 5 else 0
+        cells = st.cells
         per = st.batt_v / cells if cells else 0
         bcol = T["danger"] if cells and per < 3.5 else T["warn"] if cells and per < 3.7 else None
         self.t_batt.set(f"{st.batt_v:.2f}", bcol,

@@ -4,6 +4,7 @@ listens to signals for discrete events."""
 import math
 import os
 import queue
+import struct
 import threading
 import time
 from dataclasses import dataclass, field
@@ -66,6 +67,26 @@ def is_fc_usb(port):
     return any(d == port and fc for d, _, fc in serial_ports())
 
 
+_INT_PARAM_FMT = {1: "<Bxxx", 2: "<bxxx", 3: "<Hxx", 4: "<hxx", 5: "<I", 6: "<i"}   # MAV_PARAM_TYPE -> bytes
+
+
+def param_decode(value, ptype):
+    """PX4 puts the raw bytes of integer parameters in the float field; turn them back into the number."""
+    fmt = _INT_PARAM_FMT.get(ptype)
+    return float(struct.unpack(fmt, struct.pack("<f", value))[0]) if fmt else value
+
+
+def param_encode(value, ptype):
+    """The reverse of param_decode, for PARAM_SET to PX4."""
+    fmt = _INT_PARAM_FMT.get(ptype)
+    return struct.unpack("<f", struct.pack(fmt, round(value)))[0] if fmt else float(value)
+
+
+def param_close(a, b):
+    """Same value once stored as a 32-bit float."""
+    return abs(a - b) <= max(1e-9, abs(b) * 1e-6)
+
+
 @dataclass
 class VehicleState:
     connected: bool = False
@@ -92,6 +113,7 @@ class VehicleState:
     batt_a: float = -1.0
     batt_pct: int = -1
     batt_mah: float = 0.0
+    cells: int = 0                  # battery cell count worked out from the voltage, 0 = no battery
     rc: list = field(default_factory=lambda: [0] * 16)
     rc_count: int = 0
     rc_rssi: int = 255
@@ -107,6 +129,12 @@ class VehicleState:
     def sensor(self, name):
         bit = SENSOR_BITS[name]
         return bool(self.sensors_present & bit), bool(self.sensors_health & bit)
+
+    def set_voltage(self, volts):
+        """Rounding down would make a low 4S pack look like a full 3S, so round up, and keep the highest count
+        seen since the battery was plugged in (a pack only sags from there)."""
+        self.batt_v = volts
+        self.cells = max(self.cells, math.ceil(volts / 4.25)) if volts > 5 else 0
 
     def dist_home(self):
         if None in (self.lat, self.lon, self.home_lat, self.home_lon):
@@ -189,6 +217,13 @@ class Link(QObject):
     def connect_to(self, port, baud):
         self.disconnect()
         self.port = port
+        # this may be a different vehicle: don't show the last one's position, home or parameters
+        self.state = VehicleState()
+        self.params.clear()
+        self.param_types.clear()
+        self.param_count = 0
+        self._param_seen = set()
+        self.params_loaded.emit()
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, args=(port, baud), daemon=True)
         self._thread.start()
@@ -224,17 +259,20 @@ class Link(QObject):
         return None, None
 
     def _run(self, port, baud):
-        first = True
+        first, failed = True, False
         while not self._stop.is_set():
-            self.connection_changed.emit(False, f"Connecting to {port}…" if first else "Reconnecting…")
+            if not failed:   # keep the reason a port can't be opened on screen while retrying
+                self.connection_changed.emit(False, f"Connecting to {port}…" if first else "Reconnecting…")
+            failed = False
             try:
                 m, hb = self._open(port, baud)
             except Exception as e:
                 m, hb = None, None
                 self.connection_changed.emit(False, f"Cannot open {port}: {e}")
+                failed = True
                 self._stop.wait(2)
             if m is None:
-                if not self._stop.is_set():
+                if not failed and not self._stop.is_set():
                     self.connection_changed.emit(False, "No heartbeat — retrying")
                     self._stop.wait(1)
                 continue
@@ -249,6 +287,7 @@ class Link(QObject):
                 threading.Thread(target=self.fetch_params, daemon=True).start()
             first = False
             last_gcs_hb = 0.0
+            self._last_attitude = last_stream_req = time.time()
             try:
                 while not self._stop.is_set():
                     now = time.time()
@@ -256,6 +295,11 @@ class Link(QObject):
                         with self._send_lock:
                             m.mav.heartbeat_send(mavlink.MAV_TYPE_GCS, mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
                         last_gcs_hb = now
+                    # The vehicle forgets our stream requests when it reboots, and over a radio the port stays open,
+                    # so ask again whenever telemetry has stopped but heartbeats have not.
+                    if self.state.connected and now - self._last_attitude > 3 and now - last_stream_req > 3:
+                        last_stream_req = now
+                        self._request_streams()
                     msg = m.recv_match(blocking=True, timeout=0.3)
                     if msg is not None:
                         self._handle(msg)
@@ -306,12 +350,15 @@ class Link(QObject):
         st = self.state
         m = self._m
         src_ok = m is None or msg.get_srcSystem() == m.target_system
+        if not src_ok and t != "RADIO_STATUS":   # another vehicle; SiK radios report under their own id
+            return
         if t == "HEARTBEAT":
             if src_ok and msg.get_srcComponent() == (m.target_component if m else 1):
                 st.last_heartbeat = time.time()
                 st.armed = bool(msg.base_mode & mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
                 st.mode = self._fw.mode_name(msg.base_mode, msg.custom_mode)
         elif t == "ATTITUDE":
+            self._last_attitude = time.time()
             st.roll, st.pitch, st.yaw = msg.roll, msg.pitch, msg.yaw
         elif t == "VFR_HUD":
             st.groundspeed, st.climb, st.heading, st.throttle = msg.groundspeed, msg.climb, msg.heading, msg.throttle
@@ -330,7 +377,7 @@ class Link(QObject):
         elif t == "SYS_STATUS":
             st.sensors_present = msg.onboard_control_sensors_present
             st.sensors_health = msg.onboard_control_sensors_health
-            st.batt_v = msg.voltage_battery / 1000.0
+            st.set_voltage(0.0 if msg.voltage_battery == 65535 else msg.voltage_battery / 1000.0)
             st.batt_a = msg.current_battery / 100.0 if msg.current_battery >= 0 else -1
             st.batt_pct = msg.battery_remaining
         elif t == "BATTERY_STATUS":
@@ -354,6 +401,8 @@ class Link(QObject):
             self.statustext.emit(msg.severity, text)
         elif t == "PARAM_VALUE":
             name = msg.param_id
+            if self._bytewise():
+                msg.param_value = param_decode(msg.param_value, msg.param_type)   # subscribers see it too
             self.params[name] = msg.param_value
             self.param_types[name] = msg.param_type
             self.param_count = msg.param_count
@@ -401,8 +450,13 @@ class Link(QObject):
     def reboot(self):
         return self.command(mavlink.MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, 1)
 
+    def _bytewise(self):
+        return self.detected is not None and self.detected.family == "px4"
+
     def set_param(self, name, value):
         ptype = self.param_types.get(name, mavlink.MAV_PARAM_TYPE_REAL32)
+        if self._bytewise():
+            value = param_encode(value, ptype)
         return self._send(lambda m: m.mav.param_set_send(
             m.target_system, m.target_component, name.encode(), float(value), ptype))
 
@@ -419,7 +473,7 @@ class Link(QObject):
                     except queue.Empty:
                         continue
                     if msg.param_id == name:
-                        if abs(msg.param_value - float(value)) <= max(1e-4, abs(float(value)) * 1e-5):
+                        if param_close(msg.param_value, float(value)):
                             return True
                         break
             return False
@@ -509,10 +563,11 @@ class Link(QObject):
                         continue
                     it = items[seq]
                     self._send(lambda m, s=seq, it=it: m.mav.mission_item_int_send(
-                        m.target_system, m.target_component, s, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
-                        if s else mavlink.MAV_FRAME_GLOBAL_INT, it["cmd"], 0, 1,
+                        m.target_system, m.target_component, s,
+                        it.get("frame", mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT) if s else mavlink.MAV_FRAME_GLOBAL_INT,
+                        it["cmd"], 0, 1,
                         it.get("p1", 0), it.get("p2", 0), it.get("p3", 0), it.get("p4", 0),
-                        int(it["lat"] * 1e7), int(it["lon"] * 1e7), float(it["alt"]), 0))
+                        round(it["lat"] * 1e7), round(it["lon"] * 1e7), float(it["alt"]), 0))
                     sent.add(seq)
                     tries = 0
                     self.job_status.emit("mission", f"Sending item {seq}/{n - 1}")
@@ -560,7 +615,7 @@ class Link(QObject):
                     if not got:
                         self.job_status.emit("mission", f"Timed out at item {seq}")
                         return
-                    items.append(dict(cmd=got.command, lat=got.x / 1e7, lon=got.y / 1e7, alt=got.z,
+                    items.append(dict(cmd=got.command, frame=got.frame, lat=got.x / 1e7, lon=got.y / 1e7, alt=got.z,
                                       p1=got.param1, p2=got.param2, p3=got.param3, p4=got.param4))
                     self.job_status.emit("mission", f"Reading item {seq + 1}/{count}")
                 self._send(lambda m: m.mav.mission_ack_send(m.target_system, m.target_component, 0, 0))
@@ -597,12 +652,12 @@ class Link(QObject):
         mask = 0b0000110111111000
         return self._send(lambda m: m.mav.set_position_target_global_int_send(
             0, m.target_system, m.target_component, mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, mask,
-            int(lat * 1e7), int(lon * 1e7), float(alt_rel), 0, 0, 0, 0, 0, 0, 0, 0))
+            round(lat * 1e7), round(lon * 1e7), float(alt_rel), 0, 0, 0, 0, 0, 0, 0, 0))
 
     def set_home(self, lat, lon, alt_msl):
         ok = self._send(lambda m: m.mav.command_int_send(
             m.target_system, m.target_component, mavlink.MAV_FRAME_GLOBAL, mavlink.MAV_CMD_DO_SET_HOME,
-            0, 0, 0, 0, 0, 0, int(lat * 1e7), int(lon * 1e7), float(alt_msl)))
+            0, 0, 0, 0, 0, 0, round(lat * 1e7), round(lon * 1e7), float(alt_msl)))
         threading.Timer(1.0, lambda: self.command(mavlink.MAV_CMD_GET_HOME_POSITION)).start()
         return ok
 

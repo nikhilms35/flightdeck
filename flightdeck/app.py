@@ -401,9 +401,8 @@ class MainWindow(QMainWindow):
             fix = "3D" if st.gps_fix >= 3 else "2D" if st.gps_fix == 2 else "NO FIX"
             self.p_gps.set(f"GPS {fix} · {st.sats}", "ok" if st.gps_fix >= 3 and st.sats >= 8 else
                            "warn" if st.gps_fix >= 2 else "danger")
-            if st.batt_v > 5:
-                cells = round(st.batt_v / 4.2)
-                per = st.batt_v / cells
+            if st.cells:
+                per = st.batt_v / st.cells
                 self.p_batt.set(f"{st.batt_v:.1f} V", "danger" if per < 3.5 else "warn" if per < 3.7 else "ok")
             else:
                 self.p_batt.set("NO BATT", None)

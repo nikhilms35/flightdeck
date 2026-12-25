@@ -123,7 +123,7 @@ class _PlanPageState extends State<PlanPage> {
         },
       ),
       children: [
-        tileLayer(s),
+        ...tileLayers(s),
         PolylineLayer(polylines: [
           if (pts.length > 1) Polyline(points: pts, color: C.accentHi, strokeWidth: 3),
         ]),
@@ -270,21 +270,24 @@ class _PlanPageState extends State<PlanPage> {
 
   Widget _itemTile(BuildContext context, int i) {
     final it = mission.items[i];
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(radius: 14, backgroundColor: it.cmd == 21 ? C.ok : C.accent, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12))),
-      title: Text(kMissionCmds[it.cmd] ?? 'Command ${it.cmd}'),
-      subtitle: Text(
-        [
-          if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m',
-          if (it.cmd == 19) '${it.p1.toStringAsFixed(0)} s',
-          if (cmdHasPosition(it.cmd)) '${it.lat.toStringAsFixed(6)}, ${it.lon.toStringAsFixed(6)}',
-        ].join(' · '),
-        style: const TextStyle(fontSize: 11, color: C.muted),
+    return Material(
+      type: MaterialType.transparency, // so the tap ripple shows over the sheet's colour
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(radius: 14, backgroundColor: it.cmd == 21 ? C.ok : C.accent, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12))),
+        title: Text(kMissionCmds[it.cmd] ?? 'Command ${it.cmd}'),
+        subtitle: Text(
+          [
+            if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m${it.altRef == 'above home' ? '' : ' ${it.altRef}'}',
+            if (it.cmd == 19) '${it.p1.toStringAsFixed(0)} s',
+            if (cmdHasPosition(it.cmd)) '${it.lat.toStringAsFixed(6)}, ${it.lon.toStringAsFixed(6)}',
+          ].join(' · '),
+          style: const TextStyle(fontSize: 11, color: C.muted),
+        ),
+        trailing: const Icon(Icons.edit, size: 18, color: C.faint),
+        onTap: () => _edit(context, i),
       ),
-      trailing: const Icon(Icons.edit, size: 18, color: C.faint),
-      onTap: () => _edit(context, i),
     );
   }
 
@@ -304,9 +307,9 @@ class _PlanPageState extends State<PlanPage> {
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(ctx).viewInsets.bottom + 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('Item ${i + 1}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Pick<int>(label: 'Command', value: cmd, items: kMissionCmds, onChanged: (x) => setS(() => cmd = x)),
+            Pick<int>(label: 'Command', value: cmd, items: {...kMissionCmds, if (!kMissionCmds.containsKey(it.cmd)) it.cmd: 'Command ${it.cmd}'}, onChanged: (x) => setS(() => cmd = x)),
             if (cmd != 20 && cmd != 21)
-              TextField(controller: alt, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Altitude above home', suffixText: 'm')),
+              TextField(controller: alt, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(labelText: 'Altitude ${it.altRef}', suffixText: 'm')),
             if (cmd == 19) ...[
               const SizedBox(height: 8),
               TextField(controller: p1, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Loiter time', suffixText: 's')),
@@ -343,9 +346,13 @@ class _PlanPageState extends State<PlanPage> {
     switch (action) {
       case 'save':
       case 'move':
+        if (cmd != it.cmd) {
+          it.p1 = it.p2 = it.p3 = it.p4 = 0; // they mean something else for the new command
+          if (it.altRef == 'above home') it.frame = kFrameGlobalRelAltInt;
+        }
         it.cmd = cmd;
         it.alt = double.tryParse(alt.text) ?? it.alt;
-        it.p1 = double.tryParse(p1.text) ?? it.p1;
+        if (cmd == 19) it.p1 = double.tryParse(p1.text) ?? it.p1;
         it.lat = double.tryParse(lat.text) ?? it.lat;
         it.lon = double.tryParse(lon.text) ?? it.lon;
         if (cmdHasPosition(cmd) && it.lat == 0 && it.lon == 0) {
@@ -497,9 +504,9 @@ class _PlanPageState extends State<PlanPage> {
 
   Future<void> _download(BuildContext context) async {
     if (!_mapReady) return;
-    final s = tileSources.firstWhere((t) => t.bulkOk);
+    const s = offlineSource;
     final b = _map.camera.visibleBounds;
-    final z0 = _map.camera.zoom.floor().clamp(1, s.maxZoom);
+    final z0 = (_map.camera.zoom.floor() - 4).clamp(1, s.maxZoom); // a little surrounding context too
     var tiles = tilesFor(b, z0, s.maxZoom);
     var maxZ = s.maxZoom;
     while (tiles.length > maxDownloadTiles && maxZ > z0) {
@@ -512,7 +519,8 @@ class _PlanPageState extends State<PlanPage> {
     }
     final ok = await confirm(context,
         title: 'Download this area?',
-        body: '${tiles.length} satellite tiles, zoom $z0–$maxZ (about ${(tiles.length * 0.02).toStringAsFixed(0)} MB). '
+        body: '${tiles.length} Sentinel-2 satellite tiles (10 m detail), zoom $z0–$maxZ (about ${(tiles.length * 0.02).toStringAsFixed(0)} MB). '
+            'Esri and street maps can\'t be bulk-downloaded under their terms; pan and zoom around the field while online to save them too. '
             '${maxZ < s.maxZoom ? 'Zoom in further to also get the most detailed level.' : ''}',
         action: 'Download');
     if (!ok) return;

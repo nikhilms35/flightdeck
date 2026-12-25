@@ -2,11 +2,13 @@ import json
 import threading
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QHBoxLayout, QHeaderView, QMessageBox, QProgressBar, QScrollArea, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..mapview import MapView
+from ..theme import T
 from ..tileserver import TILES, count_tiles
 from ..widgets import Card, button, label
 
@@ -15,6 +17,15 @@ MAX_DOWNLOAD_TILES = 20000   # keep bulk downloads to a flying field, not a whol
 CMDS = {16: "Waypoint", 22: "Takeoff", 19: "Loiter (time)", 21: "Land", 20: "Return home"}
 CMD_IDS = {v: k for k, v in CMDS.items()}
 KIND = {22: "takeoff", 21: "land", 19: "loiter"}
+REL_FRAME = 6                          # MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
+FILE_FRAME = {5: 0, 6: 3, 11: 10}      # _INT frames -> the plain ones used in .waypoints files
+ALT_NOTE = {0: "above sea level", 5: "above sea level", 10: "above terrain", 11: "above terrain"}
+
+
+def alt_note(w):
+    """What an item's altitude is measured from when that isn't take-off. ArduPilot reports items that have no
+    position (speed changes, return home…) as "above sea level" with altitude 0, which means nothing."""
+    return ALT_NOTE.get(w.get("frame")) if w["alt"] or w["lat"] or w["lon"] else None
 
 
 class PlanPage(QWidget):
@@ -107,7 +118,9 @@ class PlanPage(QWidget):
 
         oc = Card("Offline maps")
         oc.add(label("Every map tile you look at is saved automatically. To prepare a flying field with no "
-                     "internet, zoom the map to it and download the area (satellite + terrain).", "Muted", True))
+                     "internet, zoom the map to it and download the area. That saves Sentinel-2 satellite imagery (10 m) "
+                     "and terrain; Esri and street maps can't be bulk-downloaded under their terms, so pan and zoom "
+                     "around the field while online to save those too.", "Muted", True))
         self.dl_bar = QProgressBar()
         self.dl_bar.hide()
         oc.add(self.dl_bar)
@@ -173,8 +186,8 @@ class PlanPage(QWidget):
 
         def work():
             res = []
-            # bulk-download the best satellite source that allows it (Esri, else Sentinel-2)
-            sat = "esri" if TILES.reachable("esri") else "s2"
+            # Only Sentinel-2 (CC BY 4.0) may be bulk-downloaded; Esri and OSM are cached as you view them
+            sat = "s2"
             from ..tileserver import PROVIDERS
             smax = min(zmax, PROVIDERS[sat][2])
             for prov, z0, z1, phase in ((sat, min(zmin, smax), smax, "Satellite"), ("terrain", 8, 14, "Terrain")):
@@ -269,10 +282,18 @@ class PlanPage(QWidget):
             self.table.setItem(i, 0, it)
             cb = QComboBox()
             cb.addItems(list(CMDS.values()))
-            cb.setCurrentText(CMDS.get(w["cmd"], f"CMD {w['cmd']}"))
+            name = CMDS.get(w["cmd"], f"Command {w['cmd']}")
+            if w["cmd"] not in CMDS:
+                cb.addItem(name)   # not editable here, but shown as it is and written back unchanged
+            cb.setCurrentText(name)
             cb.currentTextChanged.connect(lambda txt, i=i: self._cmd_changed(i, txt))
             self.table.setCellWidget(i, 1, cb)
-            self.table.setItem(i, 2, QTableWidgetItem(f"{w['alt']:.1f}"))
+            alt = QTableWidgetItem(f"{w['alt']:.1f}")
+            note = alt_note(w)
+            if note:
+                alt.setToolTip(f"Altitude {note}, not above take-off")
+                alt.setForeground(QColor(T["warn"]))
+            self.table.setItem(i, 2, alt)
             for c, k in ((3, "lat"), (4, "lon")):
                 it = QTableWidgetItem(f"{w[k]:.7f}")
                 self.table.setItem(i, c, it)
@@ -282,7 +303,12 @@ class PlanPage(QWidget):
                                          kind=KIND.get(w["cmd"], "")) for i, w in enumerate(self.wps)])
 
     def _cmd_changed(self, i, txt):
-        self.wps[i]["cmd"] = CMD_IDS[txt]
+        if txt not in CMD_IDS or self.wps[i]["cmd"] == CMD_IDS[txt]:
+            return
+        if alt_note(self.wps[i]) is None:
+            self.wps[i]["frame"] = REL_FRAME
+        # the old command's settings mean something else for the new one
+        self.wps[i].update(cmd=CMD_IDS[txt], p1=0, p2=0, p3=0, p4=0)
         self._refresh()
 
     def _edited(self, item):
@@ -306,7 +332,8 @@ class PlanPage(QWidget):
         items = [dict(cmd=16, lat=hl, lon=hn, alt=0)]
         body = [dict(w) for w in self.wps]
         if self.auto_takeoff.isChecked() and (not body or body[0]["cmd"] != 22):
-            body.insert(0, dict(cmd=22, lat=0, lon=0, alt=body[0]["alt"] if body else self.def_alt.value(), p1=0))
+            first = next((w for w in body if w["lat"] or w["lon"]), dict(alt=self.def_alt.value()))
+            body.insert(0, dict(cmd=22, lat=0, lon=0, alt=first["alt"], p1=0, frame=first.get("frame", REL_FRAME)))
         if self.auto_rtl.isChecked() and (not body or body[-1]["cmd"] not in (20, 21)):
             body.append(dict(cmd=20, lat=0, lon=0, alt=0, p1=0))
         return items + body
@@ -321,9 +348,9 @@ class PlanPage(QWidget):
         self.link.upload_mission(self._mission_items())
 
     def _downloaded(self, items):
-        self.wps = [dict(cmd=i["cmd"], lat=i["lat"], lon=i["lon"], alt=i["alt"], p1=i.get("p1", 0))
-                    for i in items[1:]]
+        self.wps = [dict(i) for i in items[1:]]   # keep every field, so writing it back changes nothing
         self._refresh()
+        self._warn_frames()
         self.map.fit()
 
     # ---------- files (QGC WPL 110, Mission Planner compatible) ----------
@@ -335,8 +362,9 @@ class PlanPage(QWidget):
         with open(path, "w") as f:
             f.write("QGC WPL 110\n")
             for seq, it in enumerate(items):
-                frame = 0 if seq == 0 else 3
-                f.write(f"{seq}\t{1 if seq == 0 else 0}\t{frame}\t{it['cmd']}\t{it.get('p1', 0)}\t0\t0\t0\t"
+                frame = 0 if seq == 0 else FILE_FRAME.get(it.get("frame", REL_FRAME), it.get("frame", REL_FRAME))
+                f.write(f"{seq}\t{1 if seq == 0 else 0}\t{frame}\t{it['cmd']}\t"
+                        f"{it.get('p1', 0)}\t{it.get('p2', 0)}\t{it.get('p3', 0)}\t{it.get('p4', 0)}\t"
                         f"{it['lat']:.8f}\t{it['lon']:.8f}\t{it['alt']:.6f}\t1\n")
         self.status(f"Saved {path}")
 
@@ -354,7 +382,8 @@ class PlanPage(QWidget):
                 p = ln.split("\t")
                 if len(p) < 12 or int(p[0]) == 0:
                     continue
-                wps.append(dict(cmd=int(p[3]), lat=float(p[8]), lon=float(p[9]), alt=float(p[10]), p1=float(p[4])))
+                wps.append(dict(cmd=int(p[3]), lat=float(p[8]), lon=float(p[9]), alt=float(p[10]), frame=int(p[2]),
+                                p1=float(p[4]), p2=float(p[5]), p3=float(p[6]), p4=float(p[7])))
         except Exception as e:
             self.status(f"Could not open mission: {e}")
             return
@@ -362,3 +391,9 @@ class PlanPage(QWidget):
         self._refresh()
         self.map.fit()
         self.status(f"Loaded {len(wps)} items from {path}")
+        self._warn_frames()
+
+    def _warn_frames(self):
+        n = sum(alt_note(w) is not None for w in self.wps)
+        if n:
+            self.status(f"{n} mission item(s) use altitude above sea level or terrain (shown in amber)")

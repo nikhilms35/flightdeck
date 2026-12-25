@@ -448,7 +448,9 @@ class ParamForm(QFrame):
         P = self.link.params
         out = {}
         for name, w in self.widgets.items():
-            if name in P and abs(float(self._value(w)) - P[name]) > 1e-6:
+            # compare with what the box showed for the current value, so rounding for display isn't a change
+            cur = round(P[name], w.decimals()) if hasattr(w, "decimals") and name in P else P.get(name)
+            if cur is not None and abs(float(self._value(w)) - cur) > 1e-9:
                 out[name] = float(self._value(w))
         return out
 

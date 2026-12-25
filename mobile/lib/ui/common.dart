@@ -43,14 +43,18 @@ class CardBox extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
             color: C.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.border)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (title != null) ...[
-            Text(title!.toUpperCase(),
-                style: const TextStyle(color: C.faint, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
-            const SizedBox(height: 10),
-          ],
-          ...children,
-        ]),
+        // List tiles paint their ripple on the nearest Material; without this the card's colour hides it.
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (title != null) ...[
+              Text(title!.toUpperCase(),
+                  style: const TextStyle(color: C.faint, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1)),
+              const SizedBox(height: 10),
+            ],
+            ...children,
+          ]),
+        ),
       );
 }
 

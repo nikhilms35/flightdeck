@@ -117,8 +117,11 @@ class SetupPage(QWidget):
         if msg.startswith("Wrote"):
             if self._reboot_after_write:
                 self._reboot_after_write = False
-                self.link.reboot()
-                self.status(msg + " · rebooting")
+                if "failed" in msg:
+                    self.status(msg + " · not rebooting")
+                else:
+                    self.link.reboot()
+                    self.status(msg + " · rebooting")
             if self._current() == "Radio":
                 self.rc_cal_lbl.setText(msg)
 
@@ -128,6 +131,26 @@ class SetupPage(QWidget):
             QMessageBox.information(self, "Not connected", "Connect to the flight controller first.")
             return False
         return True
+
+    def _need_params(self, *names):
+        """Before writing choices from a form: without the vehicle's values it still shows our defaults."""
+        if not self._need():
+            return False
+        missing = [n for n in names if n not in self.link.params]
+        if missing:
+            QMessageBox.warning(self, "Not available", f"The vehicle hasn't reported {', '.join(missing[:4])}. Wait for "
+                                                       "the parameters to load, or check the firmware selection in "
+                                                       "the top bar.")
+        return not missing
+
+    @staticmethod
+    def _select(box, value):
+        """Show `value`, adding it when it isn't a known option, so writing the form back can't change it."""
+        i = box.findData(value)
+        if i < 0:
+            box.addItem(f"Other ({value})", value)
+            i = box.count() - 1
+        box.setCurrentIndex(i)
 
     def _p(self, name, default=None):
         return self.link.params.get(name, default)
@@ -184,7 +207,7 @@ class SetupPage(QWidget):
                                        "ArduPilot docs, and make sure the layout exists for this class.")
 
     def _write_frame(self):
-        if not self._need():
+        if not self._need_params("FRAME_CLASS", "FRAME_TYPE"):
             return
         ch = {"FRAME_CLASS": self.frame_class.currentData(), "FRAME_TYPE": self.frame_type.currentData()}
         self._reboot_after_write = True
@@ -260,6 +283,7 @@ class SetupPage(QWidget):
                     "ground once (roll it over, nose down, nose up, both sides). Keep going until all bars reach 100%.",
                     "Muted", True))
         self.mag_bars = []
+        self._mag_reports = {}
         for i in range(3):
             row = QHBoxLayout()
             lb = label(f"Compass {i + 1}")
@@ -293,6 +317,7 @@ class SetupPage(QWidget):
             return
         for h, pb in self.mag_bars:
             pb.setValue(0)
+        self._mag_reports = {}
         self.mag_result.setText(f"Rotate the {self.fw.vehicle} now…")
         self.mag_reboot.hide()
         self.link.mag_cal_start()
@@ -311,9 +336,10 @@ class SetupPage(QWidget):
         ok = status == 4
         names = {4: "success", 5: "failed", 6: "bad orientation", 7: "bad radius"}
         col = "#2FBF71" if ok else "#F05A52"
-        prev = self.mag_result.text() if "Compass" in self.mag_result.text() else ""
-        self.mag_result.setText(prev + f"<div><span style='color:{col}'>●</span> Compass {cid + 1}: "
+        # the vehicle repeats each report until the calibration is cleared
+        self._mag_reports[cid] = (f"<div><span style='color:{col}'>●</span> Compass {cid + 1}: "
                                 f"<b>{names.get(status, status)}</b> · fitness {fitness:.1f}</div>")
+        self.mag_result.setText("".join(self._mag_reports[c] for c in sorted(self._mag_reports)))
         if ok:
             self.mag_reboot.show()
 
@@ -402,8 +428,7 @@ class SetupPage(QWidget):
         top = QHBoxLayout()
         top.addWidget(label("Switch channel"))
         self.fm_ch = QComboBox()
-        if px4:
-            self.fm_ch.addItem("Not used", 0)
+        self.fm_ch.addItem("Not used", 0)
         for i in range(5, 17):
             self.fm_ch.addItem(f"Channel {i}", i)
         top.addWidget(self.fm_ch)
@@ -451,17 +476,12 @@ class SetupPage(QWidget):
         return w
 
     def _write_modes(self):
-        if not self._need():
-            return
         ch_param, slot_fmt, _ = self.fw.mode_switch
+        if not self._need_params(ch_param, *(slot_fmt.format(i + 1) for i in range(6))):
+            return
         ch = {ch_param: self.fm_ch.currentData()}
         for i, cb in enumerate(self.fm_boxes):
             ch[slot_fmt.format(i + 1)] = cb.currentData()
-        missing = [k for k in ch if self.link.params and k not in self.link.params]
-        if missing:
-            QMessageBox.warning(self, "Not available", f"This vehicle doesn't have {', '.join(missing)}. "
-                                                       "Check the firmware selection in the top bar.")
-            return
         self.link.write_params(ch, job="setup")
 
     # ======================= motor test =======================
@@ -681,10 +701,10 @@ class SetupPage(QWidget):
 
     # ======================= battery & failsafe =======================
     FS_FIELDS = [
-        ("BATT_CAPACITY", "Pack capacity", "mAh", 0, 30000, 0),
-        ("BATT_LOW_VOLT", "Low voltage", "V", 0, 60, 2),
-        ("BATT_CRT_VOLT", "Critical voltage", "V", 0, 60, 2),
-        ("BATT_ARM_VOLT", "Minimum voltage to arm", "V", 0, 60, 2),
+        ("BATT_CAPACITY", "Pack capacity", "mAh", 0, 1000000, 0),
+        ("BATT_LOW_VOLT", "Low voltage", "V", 0, 200, 2),
+        ("BATT_CRT_VOLT", "Critical voltage", "V", 0, 200, 2),
+        ("BATT_ARM_VOLT", "Minimum voltage to arm", "V", 0, 200, 2),
     ]
     # (param, label, fallback options when there are no parameter descriptions). Rows the vehicle doesn't have
     # are hidden once parameters are loaded, so one list covers Copter, Plane, Rover and Sub.
@@ -755,7 +775,16 @@ class SetupPage(QWidget):
         for name, wdg in self.fs_widgets.items():
             if name not in self.link.params:
                 continue
-            ch[name] = wdg.currentData() if isinstance(wdg, QComboBox) else wdg.value()
+            cur = self.link.params[name]
+            if isinstance(wdg, QComboBox):
+                val, same = wdg.currentData(), wdg.currentData() == int(cur)
+            else:
+                val, same = wdg.value(), abs(wdg.value() - round(cur, wdg.decimals())) < 1e-9
+            if not same:
+                ch[name] = val
+        if not ch:
+            self.status("Nothing to change")
+            return
         self.link.write_params(ch, job="setup")
 
     # ======================= geofence =======================
@@ -788,22 +817,16 @@ class SetupPage(QWidget):
         if "Frame" in pg:
             for box, name in ((self.frame_class, "FRAME_CLASS"), (self.frame_type, "FRAME_TYPE")):
                 if name in P:
-                    i = box.findData(int(P[name]))
-                    if i >= 0:
-                        box.setCurrentIndex(i)
+                    self._select(box, int(P[name]))
             self._frame_preview()
         if "Flight modes" in pg and self.fw.mode_switch:
             ch_param, slot_fmt, _ = self.fw.mode_switch
             if ch_param in P:
-                i = self.fm_ch.findData(int(P[ch_param]))
-                if i >= 0:
-                    self.fm_ch.setCurrentIndex(i)
+                self._select(self.fm_ch, int(P[ch_param]))
             for i, cb in enumerate(self.fm_boxes):
                 n = P.get(slot_fmt.format(i + 1))
                 if n is not None:
-                    j = cb.findData(int(n))
-                    if j >= 0:
-                        cb.setCurrentIndex(j)
+                    self._select(cb, int(n))
         if "Battery & failsafe" in pg:
             for name, wdg in self.fs_widgets.items():
                 form, _ = self.fs_rows[name]
@@ -811,9 +834,7 @@ class SetupPage(QWidget):
                     form.setRowVisible(wdg, name in P)
                 if name in P:
                     if isinstance(wdg, QComboBox):
-                        j = wdg.findData(int(P[name]))
-                        if j >= 0:
-                            wdg.setCurrentIndex(j)
+                        self._select(wdg, int(P[name]))
                     else:
                         wdg.setValue(P[name])
         if "Compass" in pg:
@@ -822,7 +843,7 @@ class SetupPage(QWidget):
                 dev = int(P.get(f"COMPASS_DEV_ID{sfx}", 0) or 0)
                 if dev:
                     use = int(P.get(f"COMPASS_USE{sfx}", 1))
-                    ext = "external" if (i == 0 and int(P.get("COMPASS_EXTERNAL", 0))) or (dev >> 3 & 0x1F) else ""
+                    ext = "external" if int(P.get("COMPASS_EXTERN" + (sfx or "AL"), 0)) else ""
                     comps.append(f"Compass {i + 1}: id {dev}{' · ' + ext if ext else ''} · "
                                  f"{'<b>in use</b>' if use else 'not used'}")
             self.compass_info.setText("<br>".join(comps) if comps else "No compass detected.")
@@ -887,7 +908,7 @@ class SetupPage(QWidget):
             for sl in self.fm_sliders:
                 sl.set_value(pwm)
         elif cur == "Battery & failsafe":
-            cells = round(st.batt_v / 4.2) if st.batt_v > 5 else 0
+            cells = st.cells
             if cells:
                 self.batt_live.setText(f"Live: <b>{st.batt_v:.2f} V</b> ({cells}S, {st.batt_v / cells:.2f} V/cell) · "
                                        f"{st.batt_a:.1f} A · {st.batt_mah:.0f} mAh used")

@@ -14,14 +14,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "flightdeck" / "tiles"
-UA = "FlightDeck/0.4 (ArduPilot ground station)"
+UA = "FlightDeck/0.4 (+https://github.com/nikhilms35/flightdeck)"
 
 PROVIDERS = {
     # name: (url template, extension, max native zoom, bulk download allowed)
+    # Esri: cached as viewed only; its terms don't clearly allow bulk downloads outside ArcGIS
     "esri": ("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-             "?blankTile=false", "jpg", 19, True),
+             "?blankTile=false", "jpg", 19, False),
+    # OSM tile policy: no bulk/offline downloads; view caching and a User-Agent naming the app are required
     "osm": ("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "png", 19, False),
-    "carto": ("https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png", "png", 20, False),
     "terrain": ("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", "png", 15, True),
     # MapTiler satellite (sharp, needs a free API key: maptiler.com → Account → API keys)
     "maptiler": ("https://api.maptiler.com/maps/satellite/256/{z}/{x}/{y}.jpg?key={key}", "jpg", 20, False),

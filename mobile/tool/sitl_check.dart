@@ -84,7 +84,8 @@ Future<void> main() async {
   final phone = (home0.$1 + 0.0004, home0.$2 + 0.0004);
   check(await v.setMode('GUIDED') == 0, 'GUIDED');
   var armedG = false;
-  for (var i = 0; i < 10 && !armedG; i++) {
+  // GUIDED also needs the EKF to be using GPS, ~40 s after boot, so allow up to a minute.
+  for (var i = 0; i < 30 && !armedG; i++) {
     armedG = await v.arm(true) == 0;
     if (!armedG) await Future.delayed(const Duration(seconds: 2));
   }
