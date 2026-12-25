@@ -270,21 +270,24 @@ class _PlanPageState extends State<PlanPage> {
 
   Widget _itemTile(BuildContext context, int i) {
     final it = mission.items[i];
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(radius: 14, backgroundColor: it.cmd == 21 ? C.ok : C.accent, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12))),
-      title: Text(kMissionCmds[it.cmd] ?? 'Command ${it.cmd}'),
-      subtitle: Text(
-        [
-          if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m',
-          if (it.cmd == 19) '${it.p1.toStringAsFixed(0)} s',
-          if (cmdHasPosition(it.cmd)) '${it.lat.toStringAsFixed(6)}, ${it.lon.toStringAsFixed(6)}',
-        ].join(' · '),
-        style: const TextStyle(fontSize: 11, color: C.muted),
+    return Material(
+      type: MaterialType.transparency, // so the tap ripple shows over the sheet's colour
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(radius: 14, backgroundColor: it.cmd == 21 ? C.ok : C.accent, child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12))),
+        title: Text(kMissionCmds[it.cmd] ?? 'Command ${it.cmd}'),
+        subtitle: Text(
+          [
+            if (it.cmd != 20 && it.cmd != 21) '${it.alt.toStringAsFixed(0)} m',
+            if (it.cmd == 19) '${it.p1.toStringAsFixed(0)} s',
+            if (cmdHasPosition(it.cmd)) '${it.lat.toStringAsFixed(6)}, ${it.lon.toStringAsFixed(6)}',
+          ].join(' · '),
+          style: const TextStyle(fontSize: 11, color: C.muted),
+        ),
+        trailing: const Icon(Icons.edit, size: 18, color: C.faint),
+        onTap: () => _edit(context, i),
       ),
-      trailing: const Icon(Icons.edit, size: 18, color: C.faint),
-      onTap: () => _edit(context, i),
     );
   }
 
